@@ -10,10 +10,11 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-const PORT = Number(process.env.ERP_PORT || 4002);
+const PORT = Number(process.env.PORT || process.env.ERP_PORT || 4002);
 // Completely separate JWT realm & secret from Commercial API
 const INTERNAL_JWT_SECRET = process.env.INTERNAL_JWT_SECRET || 'internal-erp-zero-trust-secret-v1';
-const EXCHANGE_URL = process.env.EXCHANGE_PUBLISH_URL || 'http://localhost:4003/exchange/publish';
+const EXCHANGE_BASE = process.env.EXCHANGE_BASE_URL || 'http://localhost:4003';
+const EXCHANGE_URL = process.env.EXCHANGE_PUBLISH_URL || `${EXCHANGE_BASE}/exchange/publish`;
 const EXCHANGE_SECRET = process.env.EXCHANGE_SECRET || 'cbg-exchange-internal-bridge-v1';
 
 const DATA_DIR = path.resolve(import.meta.dirname, '../data');
@@ -22,7 +23,9 @@ const DB_PATH = path.join(DATA_DIR, 'internal-erp-db.json');
 const wincc = new WinCCUnifiedSimulator();
 wincc.startTicker(10000);
 
-const COMMERCIAL_ADMIN_BASE = process.env.COMMERCIAL_ADMIN_BASE || 'http://localhost:4001/exchange/admin';
+const COMMERCIAL_ADMIN_BASE =
+  process.env.COMMERCIAL_ADMIN_BASE ||
+  (process.env.COMMERCIAL_BASE_URL ? `${process.env.COMMERCIAL_BASE_URL}/exchange/admin` : 'http://localhost:4001/exchange/admin');
 
 interface StaffUser {
   id: string;
@@ -339,6 +342,10 @@ function requireStaffAuth(allowedRoles?: StaffRole[]) {
     next();
   };
 }
+
+app.get('/health', (_req, res) => {
+  res.json({ status: 'OK', service: 'internal-erp-api' });
+});
 
 // Inbound business exchange consumer
 app.post('/exchange/inbox', (req, res) => {
@@ -996,6 +1003,22 @@ app.post('/internal/simulator/control', requireStaffAuth(['OWNER_DIRECTOR', 'PLA
   return res.status(422).json({ error: 'Unknown simulator action' });
 });
 
+async function registerWithExchange() {
+  const selfUrl = process.env.RENDER_EXTERNAL_URL;
+  if (!selfUrl) return;
+  try {
+    await fetch(`${EXCHANGE_BASE}/exchange/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-exchange-secret': EXCHANGE_SECRET },
+      body: JSON.stringify({ role: 'INTERNAL_ERP', inboxUrl: `${selfUrl}/exchange/inbox` }),
+    });
+  } catch {
+    // retry on next interval
+  }
+}
+
 app.listen(PORT, () => {
   console.log(`[internal-erp-api] Private ERP & WinCC Read-Only gateway listening on http://localhost:${PORT}`);
+  registerWithExchange();
+  setInterval(registerWithExchange, 60_000);
 });

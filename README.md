@@ -16,6 +16,12 @@
 - `databases/`: PostgreSQL (`commercial`, `internal-erp`) and TimescaleDB (`historian`) SQL schemas.
 - `tests/security/acceptance-gates.test.ts`: Section 18 & Milestone 1 automated security/concurrency verification suite.
 
+## Deploy on Render
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/12karthikpra-dev/cbg-plant)
+
+Uses [`render.yaml`](./render.yaml) to deploy all four isolated services (`cbg-web`, `cbg-commercial-api`, `cbg-internal-erp-api`, `cbg-exchange`) with auto-generated secrets and SPA rewrite routing.
+
 ## Quick Start
 
 ```bash

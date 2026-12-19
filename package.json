@@ -16,9 +16,11 @@
     "dev": "concurrently -n EXCHANGE,COMMERCIAL,ERP,WEB -c green,blue,magenta,cyan \"npm run dev:exchange\" \"npm run dev:commercial\" \"npm run dev:erp\" \"npm run dev:web\"",
     "test:security": "tsx tests/security/acceptance-gates.test.ts"
   },
-  "devDependencies": {
-    "concurrently": "^8.2.2",
+  "dependencies": {
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
   }
 }

@@ -1,6 +1,21 @@
-export const COMMERCIAL_API_URL = 'http://localhost:4001';
-export const INTERNAL_ERP_API_URL = 'http://localhost:4002';
-export const EXCHANGE_API_URL = 'http://localhost:4003';
+function normalizeBaseUrl(raw: string | undefined, fallback: string): string {
+  const val = (raw || fallback).trim().replace(/\/+$/, '');
+  if (!val) return fallback;
+  return val.startsWith('http://') || val.startsWith('https://') ? val : `https://${val}`;
+}
+
+export const COMMERCIAL_API_URL = normalizeBaseUrl(
+  import.meta.env.VITE_COMMERCIAL_API_URL,
+  'http://localhost:4001'
+);
+export const INTERNAL_ERP_API_URL = normalizeBaseUrl(
+  import.meta.env.VITE_INTERNAL_ERP_API_URL,
+  'http://localhost:4002'
+);
+export const EXCHANGE_API_URL = normalizeBaseUrl(
+  import.meta.env.VITE_EXCHANGE_API_URL,
+  'http://localhost:4003'
+);
 
 export function formatINR(paise: number): string {
   const rupees = Math.round((paise || 0) / 100);

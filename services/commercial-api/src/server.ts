@@ -14,10 +14,11 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-const PORT = Number(process.env.COMMERCIAL_PORT || 4001);
+const PORT = Number(process.env.PORT || process.env.COMMERCIAL_PORT || 4001);
 const COMMERCIAL_JWT_SECRET = process.env.COMMERCIAL_JWT_SECRET || 'commercial-realm-secret-isolated-v1';
 const PAYMENT_WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || 'razorpay-sandbox-webhook-secret-v1';
-const EXCHANGE_URL = process.env.EXCHANGE_PUBLISH_URL || 'http://localhost:4003/exchange/publish';
+const EXCHANGE_BASE = process.env.EXCHANGE_BASE_URL || 'http://localhost:4003';
+const EXCHANGE_URL = process.env.EXCHANGE_PUBLISH_URL || `${EXCHANGE_BASE}/exchange/publish`;
 const EXCHANGE_SECRET = process.env.EXCHANGE_SECRET || 'cbg-exchange-internal-bridge-v1';
 
 const DATA_DIR = path.resolve(import.meta.dirname, '../data');
@@ -657,6 +658,10 @@ app.post('/exchange/inbox', (req, res) => {
 });
 
 // Public Routes (Zero plant/production/capacity data)
+app.get('/health', (_req, res) => {
+  res.json({ service: 'commercial-api', status: 'OK', realm: 'commercial' });
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({ service: 'commercial-api', status: 'OK', realm: 'commercial' });
 });
@@ -1507,6 +1512,22 @@ app.post('/api/transporter/trips/:shipmentRef/deliver', requireCommercialAuth(['
   return res.json({ shipment });
 });
 
+async function registerWithExchange() {
+  const selfUrl = process.env.RENDER_EXTERNAL_URL;
+  if (!selfUrl) return;
+  try {
+    await fetch(`${EXCHANGE_BASE}/exchange/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-exchange-secret': EXCHANGE_SECRET },
+      body: JSON.stringify({ role: 'COMMERCIAL_API', inboxUrl: `${selfUrl}/exchange/inbox` }),
+    });
+  } catch {
+    // retry on next interval
+  }
+}
+
 app.listen(PORT, () => {
   console.log(`[commercial-api] Public/Commercial gateway listening on http://localhost:${PORT}`);
+  registerWithExchange();
+  setInterval(registerWithExchange, 60_000);
 });

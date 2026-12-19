@@ -11,10 +11,10 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-const PORT = Number(process.env.EXCHANGE_PORT || 4003);
+const PORT = Number(process.env.PORT || process.env.EXCHANGE_PORT || 4003);
 const EXCHANGE_SHARED_SECRET = process.env.EXCHANGE_SECRET || 'cbg-exchange-internal-bridge-v1';
-const COMMERCIAL_INBOX_URL = process.env.COMMERCIAL_INBOX_URL || 'http://localhost:4001/exchange/inbox';
-const ERP_INBOX_URL = process.env.ERP_INBOX_URL || 'http://localhost:4002/exchange/inbox';
+let commercialInboxUrl = process.env.COMMERCIAL_INBOX_URL || 'http://localhost:4001/exchange/inbox';
+let erpInboxUrl = process.env.ERP_INBOX_URL || 'http://localhost:4002/exchange/inbox';
 
 interface StoredExchangeRecord {
   envelope: ExchangeEnvelope;
@@ -81,7 +81,7 @@ setInterval(async () => {
   for (const item of queueLog) {
     if (item.deliveryStatus !== 'QUEUED_RETRY') continue;
     const target =
-      item.envelope.source === 'INTERNAL_ERP' ? COMMERCIAL_INBOX_URL : ERP_INBOX_URL;
+      item.envelope.source === 'INTERNAL_ERP' ? commercialInboxUrl : erpInboxUrl;
     const ok = await forwardWithRetry(target, item.envelope);
     if (ok) {
       item.deliveryStatus = 'DELIVERED';
@@ -89,6 +89,24 @@ setInterval(async () => {
     }
   }
 }, 4000);
+
+app.get('/health', (_req, res) => {
+  res.json({ status: 'OK', service: 'business-data-exchange' });
+});
+
+app.post('/exchange/register', (req, res) => {
+  if (req.header('x-exchange-secret') !== EXCHANGE_SHARED_SECRET) {
+    return res.status(401).json({ error: 'Unauthorized exchange registrar' });
+  }
+  const { role, inboxUrl } = req.body || {};
+  if (!inboxUrl || typeof inboxUrl !== 'string') {
+    return res.status(422).json({ error: 'inboxUrl is required' });
+  }
+  if (role === 'COMMERCIAL_API') commercialInboxUrl = inboxUrl;
+  else if (role === 'INTERNAL_ERP') erpInboxUrl = inboxUrl;
+  else return res.status(422).json({ error: 'Invalid consumer role' });
+  return res.json({ registered: true, role, inboxUrl });
+});
 
 app.post('/exchange/publish', async (req, res) => {
   const secret = req.header('x-exchange-secret');
@@ -118,7 +136,7 @@ app.post('/exchange/publish', async (req, res) => {
   processedEventIds.add(envelope.eventId);
 
   const targetUrl =
-    envelope.source === 'INTERNAL_ERP' ? COMMERCIAL_INBOX_URL : ERP_INBOX_URL;
+    envelope.source === 'INTERNAL_ERP' ? commercialInboxUrl : erpInboxUrl;
   const ok = await forwardWithRetry(targetUrl, envelope);
 
   const record: StoredExchangeRecord = {
