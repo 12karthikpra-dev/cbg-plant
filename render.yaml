@@ -1,7 +1,7 @@
 services:
   # 1. Isolated Business Data Exchange Bridge
   - type: web
-    name: cbg-exchange
+    name: cbg-plant-exchange-12k
     runtime: node
     plan: free
     buildCommand: npm install
@@ -15,7 +15,7 @@ services:
 
   # 2. Commercial API (Public Website, Customer Portal & Vendor Portal)
   - type: web
-    name: cbg-commercial-api
+    name: cbg-plant-commercial-12k
     runtime: node
     plan: free
     buildCommand: npm install
@@ -29,19 +29,16 @@ services:
       - key: PAYMENT_WEBHOOK_SECRET
         generateValue: true
       - key: EXCHANGE_BASE_URL
-        fromService:
-          type: web
-          name: cbg-exchange
-          property: url
+        value: https://cbg-plant-exchange-12k.onrender.com
       - key: EXCHANGE_SECRET
         fromService:
           type: web
-          name: cbg-exchange
+          name: cbg-plant-exchange-12k
           envVarKey: EXCHANGE_SECRET
 
   # 3. Internal ERP & Read-Only WinCC Unified API (Staff & Owner/Admin Portals)
   - type: web
-    name: cbg-internal-erp-api
+    name: cbg-plant-erp-12k
     runtime: node
     plan: free
     buildCommand: npm install
@@ -53,43 +50,28 @@ services:
       - key: INTERNAL_JWT_SECRET
         generateValue: true
       - key: EXCHANGE_BASE_URL
-        fromService:
-          type: web
-          name: cbg-exchange
-          property: url
+        value: https://cbg-plant-exchange-12k.onrender.com
+      - key: COMMERCIAL_BASE_URL
+        value: https://cbg-plant-commercial-12k.onrender.com
       - key: EXCHANGE_SECRET
         fromService:
           type: web
-          name: cbg-exchange
+          name: cbg-plant-exchange-12k
           envVarKey: EXCHANGE_SECRET
-      - key: COMMERCIAL_BASE_URL
-        fromService:
-          type: web
-          name: cbg-commercial-api
-          property: url
 
   # 4. React SPA Static Frontend
   - type: web
-    name: cbg-web
+    name: cbg-plant-web-12k
     runtime: static
     buildCommand: npm install --include=dev && npm --workspace=apps/web run build
     staticPublishPath: ./apps/web/dist
     envVars:
       - key: VITE_COMMERCIAL_API_URL
-        fromService:
-          type: web
-          name: cbg-commercial-api
-          property: url
+        value: https://cbg-plant-commercial-12k.onrender.com
       - key: VITE_INTERNAL_ERP_API_URL
-        fromService:
-          type: web
-          name: cbg-internal-erp-api
-          property: url
+        value: https://cbg-plant-erp-12k.onrender.com
       - key: VITE_EXCHANGE_API_URL
-        fromService:
-          type: web
-          name: cbg-exchange
-          property: url
+        value: https://cbg-plant-exchange-12k.onrender.com
     routes:
       - type: rewrite
         source: /*
