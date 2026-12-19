@@ -1,0 +1,24 @@
+{
+  "name": "cbg-enterprise-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "10 TPD Compressed Biogas (CBG) Enterprise Platform with strict zone isolation and Siemens WinCC Unified read-only integration",
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:exchange": "npm --workspace=services/business-data-exchange run dev",
+    "dev:commercial": "npm --workspace=services/commercial-api run dev",
+    "dev:erp": "npm --workspace=services/internal-erp-api run dev",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "dev": "concurrently -n EXCHANGE,COMMERCIAL,ERP,WEB -c green,blue,magenta,cyan \"npm run dev:exchange\" \"npm run dev:commercial\" \"npm run dev:erp\" \"npm run dev:web\"",
+    "test:security": "tsx tests/security/acceptance-gates.test.ts"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
