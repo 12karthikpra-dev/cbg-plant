@@ -8,12 +8,22 @@
     "start": "tsx src/server.ts"
   },
   "dependencies": {
+    "@cbg/cache": "*",
+    "@cbg/configuration": "*",
+    "@cbg/database": "*",
+    "@cbg/logging": "*",
+    "@cbg/security": "*",
     "@cbg/shared-schemas": "*",
+    "@cbg/validation": "*",
+    "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
-    "express": "^4.21.1"
+    "express": "^4.21.1",
+    "pdfkit": "^0.15.0"
   },
   "devDependencies": {
+    "@types/cookie-parser": "^1.4.7",
     "@types/cors": "^2.8.17",
-    "@types/express": "^5.0.0"
+    "@types/express": "^5.0.0",
+    "@types/pdfkit": "^0.13.5"
   }
 }

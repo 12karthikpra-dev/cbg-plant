@@ -19,11 +19,67 @@ import {
   Mail,
   Clock,
   CheckCircle2,
+  ShieldCheck,
+  Gauge,
+  FlaskConical,
 } from 'lucide-react';
 import { PublicLayout, COMPANY_NAME } from '../components/PublicLayout';
 import { commercialFetch } from '../lib/api';
 
+const MANUFACTURING_STAGES = [
+  {
+    id: 1,
+    name: 'Feedstock Collection',
+    standard: 'Moisture & Weighbridge Screening',
+    summary: 'Regional agricultural crop residues, press mud, and approved organic biomass are weighed, inspected for moisture content, and logged by supplier lot.',
+    output: 'Sorted Biomass Feed',
+  },
+  {
+    id: 2,
+    name: 'Pre-treatment',
+    standard: 'Mechanical Shredding & Slurry Prep',
+    summary: 'Controlled size reduction, grit separation, and thermal-biological conditioning prepare uniform organic slurry for stable anaerobic conversion.',
+    output: 'Homogenized Slurry',
+  },
+  {
+    id: 3,
+    name: 'Anaerobic Digestion',
+    standard: 'Mesophilic Sealed Reactors',
+    summary: 'Oxygen-free multi-tank biological digestion converts volatile solids into raw biogas while maintaining stabilized nutrient-rich digestate.',
+    output: 'Raw Biogas + Digestate',
+  },
+  {
+    id: 4,
+    name: 'Biogas Purification',
+    standard: 'IS 16087:2016 Gas Upgrading',
+    summary: 'H2S scrubbing, moisture removal, and PSA upgrading elevate methane concentration and strip CO2/impurities to pipeline-grade specifications.',
+    output: 'Purified Bio-Methane (CH4)',
+  },
+  {
+    id: 5,
+    name: 'Compression',
+    standard: '250 bar Multi-Stage Compression',
+    summary: 'Purified bio-methane is compressed to 250 bar through oil-free high-pressure compressors with automated pressure & temperature interlocks.',
+    output: 'High-Pressure CBG',
+  },
+  {
+    id: 6,
+    name: 'Storage',
+    standard: 'PESO Type-I Cascade Cylinders',
+    summary: 'Compressed gas is buffered in certified high-pressure stationary banks and mobile cascade skids awaiting quality clearance and dispatch.',
+    output: 'Cleared Dispatch Stock',
+  },
+  {
+    id: 7,
+    name: 'Distribution',
+    standard: 'Dedicated Cascade Logistics & POD',
+    summary: 'Scheduled mobile cascade trailers and pickup bays deliver CBG directly to industrial boilers, fleet depots, and regional fuel partners.',
+    output: 'Commercial Delivery',
+  },
+];
+
 export function HomePage() {
+  const [activeStage, setActiveStage] = useState(0);
   const [formState, setFormState] = useState({
     fullName: '',
     companyName: '',
@@ -388,6 +444,114 @@ export function HomePage() {
                 <p className="font-body text-[14px] text-on-surface-variant">{ind.desc}</p>
               </div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Interactive 7-Stage CBG Manufacturing Process */}
+      <section id="process" className="py-16 lg:py-20 bg-surface border-b border-outline-variant">
+        <div className="max-w-[1280px] mx-auto px-[5%] lg:px-8 flex flex-col gap-8">
+          <div className="max-w-2xl flex flex-col gap-1.5">
+            <span className="font-label text-[12px] font-semibold text-primary-cta uppercase tracking-wider">
+              Engineering Process Flow
+            </span>
+            <h2 className="font-headline text-[28px] lg:text-[32px] leading-[38px] font-bold text-on-surface">
+              7-Stage CBG Manufacturing Architecture
+            </h2>
+            <p className="font-body text-[15px] text-on-surface-variant">
+              Select any stage below to inspect our engineered 10 TPD production chain from agricultural feedstock intake to commercial cascade dispatch.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            {MANUFACTURING_STAGES.map((stage, idx) => (
+              <button
+                key={stage.id}
+                type="button"
+                onClick={() => setActiveStage(idx)}
+                className={`text-left p-3.5 rounded-md border transition-all duration-200 ${
+                  activeStage === idx
+                    ? 'bg-primary text-white border-primary shadow-sm'
+                    : 'bg-white text-on-surface border-outline-variant hover:border-primary/50'
+                }`}
+              >
+                <div className={`font-mono text-[11px] font-semibold ${activeStage === idx ? 'text-hero-mint' : 'text-secondary-green'}`}>
+                  0{stage.id}
+                </div>
+                <div className="mt-1 font-title text-[13px] font-semibold leading-snug">{stage.name}</div>
+              </button>
+            ))}
+          </div>
+
+          {(() => {
+            const st = MANUFACTURING_STAGES[activeStage];
+            return (
+              <div className="rounded-lg border border-outline-variant bg-white p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                <div className="lg:col-span-8 space-y-2">
+                  <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-light-sage text-primary font-mono text-[11px] font-semibold">
+                    Stage {st.id} of 7 • {st.standard}
+                  </div>
+                  <h3 className="font-headline text-[22px] font-bold text-on-surface">{st.name}</h3>
+                  <p className="font-body text-[15px] text-on-surface-variant leading-relaxed">{st.summary}</p>
+                </div>
+                <div className="lg:col-span-4 rounded-md bg-surface border border-outline-variant p-4 space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">Stage Output Stream</div>
+                  <div className="font-mono text-[15px] font-semibold text-primary">{st.output}</div>
+                  <div className="text-[12px] text-on-surface-variant">
+                    Monitored via read-only OT historian &amp; quality gates. Live internal sensor tags remain restricted to plant engineering staff.
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      </section>
+
+      {/* Distribution, Fleet & Standards Compliance */}
+      <section className="py-16 lg:py-20 bg-surface-container-lowest border-b border-outline-variant">
+        <div className="max-w-[1280px] mx-auto px-[5%] lg:px-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
+          <div className="rounded-lg border border-outline-variant bg-surface p-6 lg:p-8 space-y-4">
+            <div className="flex items-center gap-2.5 text-primary">
+              <Truck className="w-5 h-5" />
+              <h3 className="font-headline text-[22px] font-bold">Distribution &amp; Cascade Logistics</h3>
+            </div>
+            <p className="font-body text-[14px] text-on-surface-variant leading-relaxed">
+              Commercial orders support both plant-gate cascade pickup and scheduled highway cascade trailer delivery with digital trip tracking, weighbridge custody transfer tickets, and proof-of-delivery acknowledgement.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="rounded border border-outline-variant bg-white p-3.5">
+                <div className="font-mono text-[12px] font-semibold text-primary">250 bar Mobile Cascades</div>
+                <div className="text-[12px] text-on-surface-variant mt-0.5">Scheduled fleet bays for industrial thermal &amp; CNG-compatible fleets.</div>
+              </div>
+              <div className="rounded border border-outline-variant bg-white p-3.5">
+                <div className="font-mono text-[12px] font-semibold text-primary">15-Min Allocation Locks</div>
+                <div className="text-[12px] text-on-surface-variant mt-0.5">Real-time dispatch slot verification before order confirmation.</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-outline-variant bg-surface p-6 lg:p-8 space-y-4">
+            <div className="flex items-center gap-2.5 text-primary">
+              <ShieldCheck className="w-5 h-5" />
+              <h3 className="font-headline text-[22px] font-bold">Compliance &amp; Technical Standards</h3>
+            </div>
+            <p className="font-body text-[14px] text-on-surface-variant leading-relaxed">
+              Our plant engineering and commercial dispatch workflows are aligned with Indian automotive, compressed gas, and organic fertilizer regulatory frameworks.
+            </p>
+            <ul className="space-y-2.5 text-[13px] text-on-surface">
+              <li className="flex items-center gap-2.5">
+                <FlaskConical className="w-4 h-4 text-secondary-green shrink-0" />
+                <span><strong>IS 16087:2016</strong> — Biogas (Biomethane) specification for fuel quality &amp; moisture limits.</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <Gauge className="w-4 h-4 text-secondary-green shrink-0" />
+                <span><strong>PESO Gas Cylinder Rules</strong> — High-pressure 250 bar storage &amp; cascade testing compliance.</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <Leaf className="w-4 h-4 text-secondary-green shrink-0" />
+                <span><strong>FCO Organic Co-Products</strong> — Quality screening of stabilized Fermented Organic Manure (FOM).</span>
+              </li>
+            </ul>
           </div>
         </div>
       </section>

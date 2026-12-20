@@ -1,0 +1,17 @@
+{
+  "name": "@cbg/security",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@cbg/cache": "*",
+    "hash-wasm": "^4.11.0",
+    "jsonwebtoken": "^9.0.2",
+    "otpauth": "^9.3.5"
+  },
+  "devDependencies": {
+    "@types/jsonwebtoken": "^9.0.7"
+  }
+}

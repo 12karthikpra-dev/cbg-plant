@@ -1,0 +1,175 @@
+services:
+  postgres-commercial:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cbg_commercial
+      POSTGRES_PASSWORD: change_me_local_commercial
+      POSTGRES_DB: cbg_commercial
+    ports:
+      - "54321:5432"
+    volumes:
+      - pg_commercial_data:/var/lib/postgresql/data
+      - ./databases/migrations/commercial/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cbg_commercial"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-erp:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cbg_erp
+      POSTGRES_PASSWORD: change_me_local_erp
+      POSTGRES_DB: cbg_internal_erp
+    ports:
+      - "54322:5432"
+    volumes:
+      - pg_erp_data:/var/lib/postgresql/data
+      - ./databases/migrations/internal-erp/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cbg_erp"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  timescaledb-historian:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: cbg_historian
+      POSTGRES_PASSWORD: change_me_local_historian
+      POSTGRES_DB: cbg_historian
+    ports:
+      - "54323:5432"
+    volumes:
+      - pg_historian_data:/var/lib/postgresql/data
+      - ./databases/migrations/historian/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cbg_historian"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-exchange:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cbg_exchange
+      POSTGRES_PASSWORD: change_me_local_exchange
+      POSTGRES_DB: cbg_exchange
+    ports:
+      - "54324:5432"
+    volumes:
+      - pg_exchange_data:/var/lib/postgresql/data
+      - ./databases/migrations/exchange/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cbg_exchange"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  business-data-exchange:
+    build:
+      context: .
+      dockerfile: services/business-data-exchange/Dockerfile
+    ports:
+      - "4003:4003"
+    environment:
+      NODE_ENV: development
+      EXCHANGE_PORT: 4003
+      EXCHANGE_DATABASE_URL: postgresql://cbg_exchange:change_me_local_exchange@postgres-exchange:5432/cbg_exchange
+      EXCHANGE_SECRET: ${EXCHANGE_SECRET:-local-dev-exchange-secret-32chars}
+      COMMERCIAL_INBOX_URL: http://commercial-api:4001/exchange/inbox
+      ERP_INBOX_URL: http://internal-erp-api:4002/exchange/inbox
+    depends_on:
+      postgres-exchange:
+        condition: service_healthy
+
+  commercial-api:
+    build:
+      context: .
+      dockerfile: services/commercial-api/Dockerfile
+    ports:
+      - "4001:4001"
+    environment:
+      NODE_ENV: development
+      COMMERCIAL_PORT: 4001
+      COMMERCIAL_DATABASE_URL: postgresql://cbg_commercial:change_me_local_commercial@postgres-commercial:5432/cbg_commercial
+      REDIS_URL: redis://redis:6379
+      COMMERCIAL_JWT_SECRET: ${COMMERCIAL_JWT_SECRET:-local-dev-commercial-jwt-secret-32c}
+      EXCHANGE_BASE_URL: http://business-data-exchange:4003
+      EXCHANGE_SECRET: ${EXCHANGE_SECRET:-local-dev-exchange-secret-32chars}
+    depends_on:
+      postgres-commercial:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      business-data-exchange:
+        condition: service_started
+
+  internal-erp-api:
+    build:
+      context: .
+      dockerfile: services/internal-erp-api/Dockerfile
+    ports:
+      - "4002:4002"
+    environment:
+      NODE_ENV: development
+      ERP_PORT: 4002
+      ERP_DATABASE_URL: postgresql://cbg_erp:change_me_local_erp@postgres-erp:5432/cbg_internal_erp
+      HISTORIAN_DATABASE_URL: postgresql://cbg_historian:change_me_local_historian@timescaledb-historian:5432/cbg_historian
+      REDIS_URL: redis://redis:6379
+      INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET:-local-dev-internal-jwt-secret-32c}
+      EXCHANGE_BASE_URL: http://business-data-exchange:4003
+      EXCHANGE_SECRET: ${EXCHANGE_SECRET:-local-dev-exchange-secret-32chars}
+      COMMERCIAL_BASE_URL: http://commercial-api:4001
+      ML_SERVICE_URL: http://ai-analytics:4004
+      INDUSTRIAL_DATA_MODE: SIMULATED
+      ALLOW_SANDBOX_SIMULATOR: "true"
+    depends_on:
+      postgres-erp:
+        condition: service_healthy
+      timescaledb-historian:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      business-data-exchange:
+        condition: service_started
+
+  ai-analytics:
+    build:
+      context: ./services/ai-analytics
+      dockerfile: Dockerfile
+    ports:
+      - "4004:4004"
+    environment:
+      ERP_DATABASE_URL: postgresql://cbg_erp:change_me_local_erp@postgres-erp:5432/cbg_internal_erp
+      HISTORIAN_DATABASE_URL: postgresql://cbg_historian:change_me_local_historian@timescaledb-historian:5432/cbg_historian
+    depends_on:
+      postgres-erp:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    ports:
+      - "5173:80"
+    depends_on:
+      - commercial-api
+      - internal-erp-api
+
+volumes:
+  pg_commercial_data:
+  pg_erp_data:
+  pg_historian_data:
+  pg_exchange_data:

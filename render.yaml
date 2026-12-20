@@ -24,12 +24,16 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: FRONTEND_ORIGIN
+        value: https://cbg-plant-web-12k.onrender.com
       - key: COMMERCIAL_JWT_SECRET
         generateValue: true
       - key: PAYMENT_WEBHOOK_SECRET
         generateValue: true
       - key: EXCHANGE_BASE_URL
         value: https://cbg-plant-exchange-12k.onrender.com
+      - key: ALLOW_DEMO_SEED
+        value: "true"
       - key: EXCHANGE_SECRET
         fromService:
           type: web
@@ -47,8 +51,16 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: FRONTEND_ORIGIN
+        value: https://cbg-plant-web-12k.onrender.com
       - key: INTERNAL_JWT_SECRET
         generateValue: true
+      - key: INDUSTRIAL_DATA_MODE
+        value: SIMULATED
+      - key: ALLOW_SANDBOX_SIMULATOR
+        value: "true"
+      - key: ALLOW_DEMO_SEED
+        value: "true"
       - key: EXCHANGE_BASE_URL
         value: https://cbg-plant-exchange-12k.onrender.com
       - key: COMMERCIAL_BASE_URL

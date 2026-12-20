@@ -14,11 +14,34 @@
     "dev:erp": "npm --workspace=services/internal-erp-api run dev",
     "dev:web": "npm --workspace=apps/web run dev",
     "dev": "concurrently -n EXCHANGE,COMMERCIAL,ERP,WEB -c green,blue,magenta,cyan \"npm run dev:exchange\" \"npm run dev:commercial\" \"npm run dev:erp\" \"npm run dev:web\"",
+    "build:web": "npm --workspace=apps/web run build",
+    "test": "vitest run tests/unit tests/integration --testTimeout=30000 --hookTimeout=30000",
+    "db:migrate": "tsx packages/database/src/cli-migrate.ts up all",
+    "db:migrate-json": "tsx packages/database/src/cli-migrate.ts migrate-json all",
     "test:security": "tsx tests/security/acceptance-gates.test.ts"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@types/cookie-parser": "^1.4.10",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/pdfkit": "^0.17.7",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "cookie-parser": "^1.4.7",
+    "eslint": "^9.39.5",
+    "exceljs": "^4.4.0",
+    "hash-wasm": "^4.13.0",
+    "ioredis": "^6.2.0",
+    "jsonwebtoken": "^9.0.3",
+    "otpauth": "^9.6.0",
+    "pdfkit": "^0.21.0",
+    "pg": "^8.23.1",
+    "prettier": "^3.10.3",
+    "supertest": "^7.3.2",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.12",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "concurrently": "^8.2.2"

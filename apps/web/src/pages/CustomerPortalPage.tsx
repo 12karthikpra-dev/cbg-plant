@@ -1,617 +1,774 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  ShoppingBag,
-  FileText,
-  Truck,
-  LifeBuoy,
-  LogOut,
-  CheckCircle2,
-  AlertCircle,
+  Bell,
   Clock,
-  CreditCard,
+  Download,
+  FileText,
+  LogOut,
+  MapPin,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  ShoppingCart,
+  Trash2,
+  Truck,
 } from 'lucide-react';
-import { BrandLogo, COMPANY_NAME } from '../components/PublicLayout';
+import { PublicLayout } from '../components/PublicLayout';
 import {
+  COMMERCIAL_API_URL,
+  addDaysIndiaISO,
   commercialFetch,
+  downloadProtectedFile,
   formatDateIN,
   formatINR,
   getCommercialSession,
+  getTodayIndiaISO,
   setCommercialSession,
 } from '../lib/api';
+import {
+  AlertBanner,
+  Button,
+  ConfirmDialog,
+  DataTable,
+  LoadingSkeleton,
+  MetricCard,
+  StatusBadge,
+} from '../components/ui';
 
-interface AvailabilityOffer {
-  decision: 'OFFER_AVAILABLE' | 'REQUESTED_DATE_UNAVAILABLE';
-  offer_id?: string;
-  delivery_date: string;
-  mode?: string;
-  unit_rate_paise?: number;
-  freight_paise?: number;
-  tax_paise?: number;
-  estimated_total_paise?: number;
-  alternative_date?: string | null;
-  message?: string;
-}
+type Tab = 'overview' | 'order' | 'orders' | 'addresses' | 'quotations' | 'shipments' | 'support' | 'security';
 
 export function CustomerPortalPage() {
   const navigate = useNavigate();
-  const [session, setSession] = useState(getCommercialSession());
-  const [tab, setTab] = useState<'buy' | 'orders' | 'tracking' | 'invoices' | 'support'>('buy');
+  const [session, setSession] = useState(() => getCommercialSession());
+  const [tab, setTab] = useState<Tab>('overview');
+  const [loading, setLoading] = useState(false);
+  const [banner, setBanner] = useState<{ tone: 'success' | 'error' | 'info' | 'warning'; message: string } | null>(null);
 
   const [orders, setOrders] = useState<any[]>([]);
   const [invoices, setInvoices] = useState<any[]>([]);
   const [shipments, setShipments] = useState<any[]>([]);
+  const [quotations, setQuotations] = useState<any[]>([]);
+  const [addresses, setAddresses] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [loginHistory, setLoginHistory] = useState<any[]>([]);
 
-  // Buy CBG state
-  const [qtyKg, setQtyKg] = useState(500);
-  const [deliveryDate, setDeliveryDate] = useState('2026-12-22');
-  const [mode, setMode] = useState<'DELIVERY' | 'PICKUP'>('DELIVERY');
-  const [offer, setOffer] = useState<AvailabilityOffer | null>(null);
-  const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  // Ordering workflow
+  const defaultDate = useMemo(() => addDaysIndiaISO(getTodayIndiaISO(), 2), []);
+  const [productSku, setProductSku] = useState('CBG-IS16087');
+  const [quantityKg, setQuantityKg] = useState(500);
+  const [deliveryMode, setDeliveryMode] = useState<'DELIVERY' | 'PICKUP'>('DELIVERY');
+  const [deliveryDate, setDeliveryDate] = useState(defaultDate);
+  const [selectedAddressId, setSelectedAddressId] = useState('');
+  const [availability, setAvailability] = useState<any | null>(null);
+  const [activeReservation, setActiveReservation] = useState<any | null>(null);
+  const [countdownSec, setCountdownSec] = useState<number | null>(null);
+  const [cancelOrderTarget, setCancelOrderTarget] = useState<any | null>(null);
 
-  // Support ticket
-  const [ticketSubject, setTicketSubject] = useState('');
-  const [ticketDesc, setTicketDesc] = useState('');
+  // Forms
+  const [addrForm, setAddrForm] = useState({ label: '', line1: '', city: '', state: '', pincode: '', gstin: '' });
+  const [quoteForm, setQuoteForm] = useState({ requestedKg: 2500, frequency: 'MONTHLY', notes: '' });
+  const [ticketForm, setTicketForm] = useState({ subject: '', description: '', orderRef: '' });
 
-  async function refreshAll() {
+  async function loadWorkspace() {
+    if (!session?.token) return;
+    setLoading(true);
     try {
-      const [oRes, iRes, sRes, tRes] = await Promise.all([
+      const [ordRes, invRes, shpRes, qteRes, adrRes, tktRes, notRes, sesRes] = await Promise.all([
         commercialFetch('/api/orders/me'),
         commercialFetch('/api/invoices/me'),
         commercialFetch('/api/shipments/me'),
+        commercialFetch('/api/quotations/me'),
+        commercialFetch('/api/addresses'),
         commercialFetch('/api/support/me'),
+        commercialFetch('/api/notifications'),
+        commercialFetch('/api/auth/sessions'),
       ]);
-      setOrders(oRes.orders || []);
-      setInvoices(iRes.invoices || []);
-      setShipments(sRes.shipments || []);
-      setTickets(tRes.tickets || []);
-    } catch {
-      // ignore if session expired
+      setOrders(ordRes.orders || []);
+      setInvoices(invRes.invoices || []);
+      setShipments(shpRes.shipments || []);
+      setQuotations(qteRes.quotations || []);
+      setAddresses(adrRes.addresses || []);
+      if (!selectedAddressId && adrRes.addresses?.[0]?.id) setSelectedAddressId(adrRes.addresses[0].id);
+      setTickets(tktRes.tickets || []);
+      setNotifications(notRes.notifications || []);
+      setLoginHistory(sesRes.loginHistory || []);
+    } catch (err) {
+      setBanner({ tone: 'error', message: (err as Error).message });
+    } finally {
+      setLoading(false);
     }
   }
 
   useEffect(() => {
-    async function initPasswordlessCustomer() {
-      const current = getCommercialSession();
-      if (!current || (current.user?.role !== 'CUSTOMER' && current.user?.role !== 'DEALER')) {
-        try {
-          const guest = await commercialFetch('/api/auth/guest-customer', { method: 'POST' });
-          setCommercialSession(guest);
-          setSession(guest);
-        } catch {
-          return;
-        }
-      }
-      await refreshAll();
+    loadWorkspace();
+  }, [session?.token]);
+
+  useEffect(() => {
+    if (!activeReservation?.expiresAt) {
+      setCountdownSec(null);
+      return;
     }
-    initPasswordlessCustomer();
-  }, []);
+    const tick = () => {
+      const rem = Math.max(0, Math.floor((new Date(activeReservation.expiresAt).getTime() - Date.now()) / 1000));
+      setCountdownSec(rem);
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [activeReservation?.expiresAt]);
 
   async function handleCheckAvailability(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
-    setStatusMsg(null);
-    setOffer(null);
+    setBanner(null);
+    setAvailability(null);
     try {
       const res = await commercialFetch('/api/availability/check', {
         method: 'POST',
         body: JSON.stringify({
-          product: 'CBG-IS16087',
-          requested_kg: Number(qtyKg),
+          product: productSku,
+          requested_kg: Number(quantityKg),
           delivery_date: deliveryDate,
-          mode,
+          mode: deliveryMode,
         }),
       });
-      setOffer(res);
+      setAvailability(res);
+      if (res.decision !== 'OFFER_AVAILABLE') {
+        setBanner({ tone: 'warning', message: res.reason || 'No commercial allocation available for selected date.' });
+      }
     } catch (err) {
-      setStatusMsg({ type: 'error', text: (err as Error).message });
-    } finally {
-      setBusy(false);
+      setBanner({ tone: 'error', message: (err as Error).message });
     }
   }
 
   async function handleCreateReservation() {
-    setBusy(true);
-    setStatusMsg(null);
+    setBanner(null);
     try {
-      const idempotencyKey = `web-${Date.now()}-${qtyKg}-${deliveryDate}`;
       const res = await commercialFetch('/api/orders', {
         method: 'POST',
         body: JSON.stringify({
-          productSku: 'CBG-IS16087',
-          requestedKg: Number(qtyKg),
+          productSku,
+          requestedKg: Number(quantityKg),
           deliveryDate,
-          deliveryMode: mode,
-          idempotencyKey,
+          deliveryMode,
+          addressId: deliveryMode === 'DELIVERY' ? selectedAddressId || undefined : undefined,
         }),
       });
-      setStatusMsg({
-        type: 'success',
-        text: `Reservation ${res.order.orderRef} created (15-min hold). Complete sandbox payment below to confirm.`,
+      setActiveReservation(res.order);
+      setBanner({
+        tone: 'success',
+        message: `Reservation ${res.order.orderRef} locked for 15 minutes. Complete payment before timer expires.`,
       });
-      setOffer(null);
-      await refreshAll();
-      setTab('orders');
+      await loadWorkspace();
     } catch (err) {
-      setStatusMsg({ type: 'error', text: (err as Error).message });
-    } finally {
-      setBusy(false);
+      setBanner({ tone: 'error', message: (err as Error).message });
     }
   }
 
-  async function handleSandboxWebhookPay(orderId: string) {
-    setBusy(true);
-    setStatusMsg(null);
+  async function handleInitiatePayment(orderId: string, provider: 'RAZORPAY' | 'CASHFREE') {
+    setBanner(null);
     try {
-      const intent = await commercialFetch('/api/payments/create', {
+      const res = await commercialFetch('/api/payments/create', {
         method: 'POST',
-        body: JSON.stringify({ orderId }),
+        body: JSON.stringify({ orderId, provider }),
       });
-      const confirmRes = await commercialFetch('/api/payments/webhook', {
-        method: 'POST',
-        headers: {
-          'x-webhook-signature': intent.sandboxWebhookDemo.signature,
-        },
-        body: JSON.stringify(intent.sandboxWebhookDemo.payload),
+      setBanner({
+        tone: 'info',
+        message: `Server payment order ${res.payment.providerOrderId} initialized via ${res.payment.provider}. Complete verification via gateway checkout.`,
       });
-      setStatusMsg({
-        type: 'success',
-        text: `Signed webhook verified! Order ${confirmRes.order.orderRef} confirmed and invoice ${confirmRes.invoice.invoiceRef} issued.`,
-      });
-      await refreshAll();
     } catch (err) {
-      setStatusMsg({ type: 'error', text: (err as Error).message });
-    } finally {
-      setBusy(false);
+      setBanner({ tone: 'error', message: (err as Error).message });
     }
   }
 
-  async function handleCreateTicket(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleCancelOrderConfirm() {
+    if (!cancelOrderTarget) return;
     try {
-      await commercialFetch('/api/support', {
+      const res = await commercialFetch(`/api/orders/${cancelOrderTarget.id}/cancel`, {
         method: 'POST',
-        body: JSON.stringify({ subject: ticketSubject, description: ticketDesc }),
+        body: JSON.stringify({ reason: 'Buyer requested cancellation via portal' }),
       });
-      setTicketSubject('');
-      setTicketDesc('');
-      await refreshAll();
-      setStatusMsg({ type: 'success', text: 'Support ticket submitted.' });
+      setBanner({
+        tone: 'success',
+        message: `Order ${res.order.orderRef} updated (${res.order.status}). Commercial pool quantity restored.`,
+      });
+      setCancelOrderTarget(null);
+      await loadWorkspace();
     } catch (err) {
-      setStatusMsg({ type: 'error', text: (err as Error).message });
+      setBanner({ tone: 'error', message: (err as Error).message });
+      setCancelOrderTarget(null);
     }
   }
 
-  function logout() {
+  async function handleLogoutAll() {
+    await commercialFetch('/api/auth/logout-all', { method: 'POST' }).catch(() => {});
     setCommercialSession(null);
-    navigate('/portals');
+    setSession(null);
+    navigate('/login?portal=customer');
   }
+
+  if (!session?.token || !['CUSTOMER', 'DEALER'].includes(session?.user?.role)) {
+    return (
+      <PublicLayout>
+        <section className="py-16 bg-surface min-h-[70vh] flex items-center justify-center px-[5%]">
+          <div className="max-w-lg w-full rounded-lg border border-outline-variant bg-white p-8 space-y-4 text-center">
+            <h1 className="text-[22px] font-bold text-on-surface">Customer Portal Authentication Required</h1>
+            <p className="text-[14px] text-on-surface-variant">
+              Shared guest customer access has been retired for organization-level B2B security. Sign in or register an account to check allocation offers, lock 15-minute reservations, and download GST invoices.
+            </p>
+            <div className="flex flex-wrap justify-center gap-3 pt-2">
+              <Link to="/login?portal=customer">
+                <Button>Sign In to Customer Account</Button>
+              </Link>
+              <Link to="/login?portal=customer&mode=register">
+                <Button variant="outline">Register Organization</Button>
+              </Link>
+            </div>
+          </div>
+        </section>
+      </PublicLayout>
+    );
+  }
+
+  const activeOrdersCount = orders.filter((o) => !['COMPLETED', 'CANCELLED', 'RESERVATION_EXPIRED', 'REFUNDED'].includes(o.status)).length;
+  const pendingPaymentOrders = orders.filter((o) => o.payment_status === 'PENDING' && !['CANCELLED', 'RESERVATION_EXPIRED'].includes(o.status));
+  const totalSpendPaise = orders.filter((o) => o.payment_status === 'PAID').reduce((a, o) => a + Number(o.total_paise || 0), 0);
 
   return (
-    <div className="min-h-screen bg-surface text-on-surface flex flex-col">
-      {/* Unified Deep Forest Header */}
-      <header className="bg-[#051D19] text-white border-b border-white/10">
-        <div className="max-w-[1280px] mx-auto px-[5%] lg:px-8 h-20 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <Link to="/" className="flex items-center gap-2.5">
-              <BrandLogo size={32} />
-              <span className="font-display text-[16px] font-bold text-white">{COMPANY_NAME}</span>
-            </Link>
-            <span className="hidden sm:inline-block h-4 w-px bg-white/25" aria-hidden="true" />
-            <span className="hidden sm:inline-block px-3 py-1 rounded-full bg-white/10 border border-white/15 text-hero-mint font-label text-[12px] font-medium">
-              Customer Portal
-            </span>
-          </div>
-
-          <div className="flex items-center gap-4">
-            <div className="text-right hidden sm:block">
-              <div className="font-label text-[13px] font-semibold text-white">
-                {session?.organization?.legalName}
+    <PublicLayout>
+      <section className="py-8 bg-surface min-h-[82vh]">
+        <div className="max-w-[1280px] mx-auto px-[5%] space-y-6">
+          {/* Header */}
+          <div className="rounded-lg border border-outline-variant bg-white p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-light-sage text-primary">
+                  {session.organization?.code} • {session.user?.role}
+                </span>
+                <StatusBadge status={session.organization?.verificationStatus || 'APPROVED'} />
               </div>
-              <div className="font-mono text-[12px] text-white/70">
-                {session?.organization?.code} • {session?.user?.fullName}
-              </div>
+              <h1 className="text-[22px] font-bold text-on-surface mt-1">
+                {session.organization?.legalName} — B2B Customer Workspace
+              </h1>
+              <p className="text-[12px] text-on-surface-variant">
+                Signed in as {session.user?.fullName} ({session.user?.email})
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={logout}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 text-[13px] font-medium text-white transition-colors"
-            >
-              <LogOut className="w-4 h-4" />
-              Portals Hub
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-[5%] lg:px-8 py-8 flex flex-col gap-6">
-        {/* Commercial KPI Summary — Zero Plant Telemetry */}
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-          <div className="bg-surface-container-lowest border border-outline-variant rounded-lg p-5">
-            <div className="font-label text-[12px] font-medium text-on-surface-variant">Active Orders</div>
-            <div className="font-headline text-[24px] font-bold text-on-surface tabular-nums mt-1">
-              {orders.filter((o) => o.status !== 'COMPLETED' && o.status !== 'CANCELLED').length}
-            </div>
-          </div>
-          <div className="bg-surface-container-lowest border border-outline-variant rounded-lg p-5">
-            <div className="font-label text-[12px] font-medium text-on-surface-variant">Total Invoices Issued</div>
-            <div className="font-headline text-[24px] font-bold text-on-surface tabular-nums mt-1">
-              {invoices.length}
-            </div>
-          </div>
-          <div className="bg-surface-container-lowest border border-outline-variant rounded-lg p-5">
-            <div className="font-label text-[12px] font-medium text-on-surface-variant">Scheduled Deliveries</div>
-            <div className="font-headline text-[24px] font-bold text-on-surface tabular-nums mt-1">
-              {shipments.filter((s) => s.status !== 'DELIVERED').length}
-            </div>
-          </div>
-          <div className="bg-surface-container-lowest border border-outline-variant rounded-lg p-5">
-            <div className="font-label text-[12px] font-medium text-on-surface-variant">Account Status</div>
-            <div className="mt-1.5 inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-[13px] font-medium">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              Verified Buyer
-            </div>
-          </div>
-        </div>
-
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-outline-variant pb-3">
-          {[
-            { id: 'buy', label: 'Buy CBG & Availability', icon: ShoppingBag },
-            { id: 'orders', label: `My Orders (${orders.length})`, icon: Clock },
-            { id: 'tracking', label: `Track Delivery (${shipments.length})`, icon: Truck },
-            { id: 'invoices', label: `Invoices (${invoices.length})`, icon: FileText },
-            { id: 'support', label: `Support (${tickets.length})`, icon: LifeBuoy },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id as typeof tab)}
-              className={`inline-flex items-center gap-2 px-5 py-2 rounded-full font-label text-[14px] font-medium border transition-colors ${
-                tab === t.id
-                  ? 'bg-primary-cta text-white border-primary-cta'
-                  : 'bg-surface-container-lowest text-on-surface-variant border-outline-variant hover:text-primary'
-              }`}
-            >
-              <t.icon className="w-4 h-4" />
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {statusMsg && (
-          <div
-            className={`p-4 rounded-lg border flex items-center gap-2 text-[14px] ${
-              statusMsg.type === 'success'
-                ? 'bg-success-container border-success/30 text-on-success-container'
-                : 'bg-error-container border-error/30 text-on-error-container'
-            }`}
-          >
-            {statusMsg.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 shrink-0" />
-            )}
-            <span>{statusMsg.text}</span>
-          </div>
-        )}
-
-        {/* Tab: Buy CBG */}
-        {tab === 'buy' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <form
-              onSubmit={handleCheckAvailability}
-              className="lg:col-span-6 bg-surface-container-lowest border border-outline-variant rounded-lg p-6 flex flex-col gap-4"
-            >
-              <div>
-                <h2 className="font-title text-[18px] font-semibold text-on-surface">
-                  Check Commercial CBG Availability
-                </h2>
-                <p className="font-body text-[14px] text-on-surface-variant mt-0.5">
-                  Server-priced commercial offer against approved sales allocation. No plant stock counts exposed.
-                </p>
-              </div>
-
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-[13px] font-medium text-on-surface">Product</span>
-                <input
-                  type="text"
-                  readOnly
-                  value="Compressed Biogas (CBG) — IS 16087:2016"
-                  className="px-3 py-2 bg-surface-container-low border border-outline-variant rounded-md text-[14px] text-on-surface"
-                />
-              </label>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-[13px] font-medium text-on-surface">Requested Quantity (kg)</span>
-                  <input
-                    type="number"
-                    min={50}
-                    max={10000}
-                    step={50}
-                    value={qtyKg}
-                    onChange={(e) => setQtyKg(Number(e.target.value))}
-                    className="px-3 py-2 bg-surface-container-lowest border border-outline-variant rounded-md text-[15px] tabular-nums"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-[13px] font-medium text-on-surface">Delivery Date</span>
-                  <input
-                    type="date"
-                    value={deliveryDate}
-                    onChange={(e) => setDeliveryDate(e.target.value)}
-                    className="px-3 py-2 bg-surface-container-lowest border border-outline-variant rounded-md text-[15px] tabular-nums"
-                  />
-                </label>
-              </div>
-
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-[13px] font-medium text-on-surface">Fulfillment Mode</span>
-                <select
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value as 'DELIVERY' | 'PICKUP')}
-                  className="px-3 py-2 bg-surface-container-lowest border border-outline-variant rounded-md text-[14px]"
-                >
-                  <option value="DELIVERY">Company Cascade Delivery (+₹2,500 Freight)</option>
-                  <option value="PICKUP">Authorized PESO Cascade Pickup (₹0 Freight)</option>
-                </select>
-              </label>
-
-              <button
-                type="submit"
-                disabled={busy}
-                className="inline-flex items-center justify-center px-6 py-3 bg-primary-cta hover:bg-primary text-white rounded-full font-label text-[14px] font-medium disabled:opacity-60 transition-colors"
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={loadWorkspace} loading={loading}>
+                <RefreshCw className="w-3.5 h-3.5" /> Refresh
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  commercialFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+                  setCommercialSession(null);
+                  setSession(null);
+                  navigate('/login?portal=customer');
+                }}
               >
-                {busy ? 'Checking Offer...' : 'Check Commercial Availability'}
+                <LogOut className="w-3.5 h-3.5" /> Sign Out
+              </Button>
+            </div>
+          </div>
+
+          {banner && <AlertBanner tone={banner.tone} message={banner.message} onDismiss={() => setBanner(null)} />}
+
+          {/* Tabs */}
+          <div className="flex flex-wrap gap-1.5 border-b border-outline-variant pb-3">
+            {[
+              ['overview', 'Dashboard'],
+              ['order', 'Place CBG Order'],
+              ['orders', `Orders & Invoices (${orders.length})`],
+              ['addresses', `Saved Addresses (${addresses.length})`],
+              ['quotations', 'Quotations'],
+              ['shipments', `Deliveries (${shipments.length})`],
+              ['support', `Support (${tickets.length})`],
+              ['security', 'Security & Alerts'],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id as Tab)}
+                className={`px-3.5 py-2 rounded text-[13px] font-medium transition-colors ${
+                  tab === id ? 'bg-primary text-white' : 'bg-white border border-outline-variant text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                {label}
               </button>
-            </form>
-
-            <div className="lg:col-span-6 bg-surface-container-lowest border border-outline-variant rounded-lg p-6 flex flex-col justify-between gap-4">
-              {!offer ? (
-                <div className="text-on-surface-variant text-[14px] my-auto text-center py-8">
-                  Submit a quantity and date to receive a server-priced commercial offer.
-                </div>
-              ) : offer.decision === 'OFFER_AVAILABLE' ? (
-                <div className="flex flex-col gap-4">
-                  <div className="flex items-center justify-between">
-                    <span className="px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-[12px] font-medium">
-                      OFFER AVAILABLE
-                    </span>
-                    <span className="font-mono text-[13px] text-on-surface-variant">{offer.offer_id}</span>
-                  </div>
-                  <div className="border border-outline-variant rounded-lg divide-y divide-outline-variant bg-surface">
-                    <div className="px-4 py-2.5 flex justify-between text-[14px]">
-                      <span className="text-on-surface-variant">Quantity &amp; Date</span>
-                      <span className="font-medium tabular-nums">
-                        {qtyKg.toLocaleString('en-IN')} kg • {formatDateIN(offer.delivery_date)}
-                      </span>
-                    </div>
-                    <div className="px-4 py-2.5 flex justify-between text-[14px]">
-                      <span className="text-on-surface-variant">Agreed Rate</span>
-                      <span className="font-medium tabular-nums">{formatINR(offer.unit_rate_paise || 0)}/kg</span>
-                    </div>
-                    <div className="px-4 py-2.5 flex justify-between text-[14px]">
-                      <span className="text-on-surface-variant">Freight ({offer.mode})</span>
-                      <span className="font-medium tabular-nums">{formatINR(offer.freight_paise || 0)}</span>
-                    </div>
-                    <div className="px-4 py-2.5 flex justify-between text-[14px]">
-                      <span className="text-on-surface-variant">GST (5%)</span>
-                      <span className="font-medium tabular-nums">{formatINR(offer.tax_paise || 0)}</span>
-                    </div>
-                    <div className="px-4 py-3 flex justify-between text-[16px] font-semibold bg-surface-container-lowest">
-                      <span>Total Payable</span>
-                      <span className="text-primary-cta tabular-nums">{formatINR(offer.estimated_total_paise || 0)}</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleCreateReservation}
-                    disabled={busy}
-                    className="inline-flex items-center justify-center px-6 py-3 bg-primary-cta hover:bg-primary text-white rounded-full font-label text-[14px] font-medium transition-colors"
-                  >
-                    Lock 15-Min Reservation &amp; Proceed to Payment
-                  </button>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  <span className="self-start px-3 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-[12px] font-medium">
-                    REQUESTED DATE UNAVAILABLE
-                  </span>
-                  <p className="text-[14px] text-on-surface">{offer.message}</p>
-                  {offer.alternative_date && (
-                    <button
-                      type="button"
-                      onClick={() => setDeliveryDate(offer.alternative_date!)}
-                      className="self-start px-4 py-2 rounded-full border border-primary-cta text-primary-cta font-label text-[13px] font-medium hover:bg-primary-container"
-                    >
-                      Use Suggested Date ({formatDateIN(offer.alternative_date)})
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Tab: My Orders */}
-        {tab === 'orders' && (
-          <div className="bg-surface-container-lowest border border-outline-variant rounded-lg overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead className="bg-surface-container-low border-b border-outline-variant">
-                  <tr>
-                    <th className="px-4 py-3 font-label text-[13px] font-semibold">Order Ref</th>
-                    <th className="px-4 py-3 font-label text-[13px] font-semibold">Qty (kg)</th>
-                    <th className="px-4 py-3 font-label text-[13px] font-semibold">Delivery Date</th>
-                    <th className="px-4 py-3 font-label text-[13px] font-semibold">Total (INR)</th>
-                    <th className="px-4 py-3 font-label text-[13px] font-semibold">Status</th>
-                    <th className="px-4 py-3 font-label text-[13px] font-semibold">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-outline-variant text-[14px]">
-                  {orders.map((ord) => (
-                    <tr key={ord.id} className="hover:bg-surface-container-low">
-                      <td className="px-4 py-3 font-mono font-medium">{ord.orderRef}</td>
-                      <td className="px-4 py-3 tabular-nums">{ord.requestedKg.toLocaleString('en-IN')} kg</td>
-                      <td className="px-4 py-3 tabular-nums">{formatDateIN(ord.deliveryDate)}</td>
-                      <td className="px-4 py-3 tabular-nums font-medium">{formatINR(ord.totalPaise)}</td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-[12px] font-medium ${
-                            ord.status === 'CONFIRMED' || ord.status === 'DELIVERED'
-                              ? 'bg-success-container text-on-success-container'
-                              : ord.status === 'RESERVED'
-                                ? 'bg-warning-container text-on-warning-container'
-                                : 'bg-surface-container text-on-surface-variant'
-                          }`}
-                        >
-                          {ord.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        {ord.status === 'RESERVED' ? (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleSandboxWebhookPay(ord.id)}
-                            className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-primary-cta text-white rounded-full text-[13px] font-medium hover:bg-primary"
-                          >
-                            <CreditCard className="w-3.5 h-3.5" />
-                            Pay (Signed Webhook)
-                          </button>
-                        ) : (
-                          <span className="text-[13px] text-on-surface-variant">{ord.paymentStatus}</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* Tab: Track Delivery */}
-        {tab === 'tracking' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {shipments.map((shp) => (
-              <div key={shp.id} className="bg-surface-container-lowest border border-outline-variant rounded-lg p-6 flex flex-col gap-4">
-                <div className="flex items-center justify-between border-b border-outline-variant pb-3">
-                  <div>
-                    <div className="font-mono text-[14px] font-semibold text-on-surface">{shp.shipmentRef}</div>
-                    <div className="text-[13px] text-on-surface-variant">
-                      Order {shp.orderRef} • Vehicle {shp.vehicleNumber}
-                    </div>
-                  </div>
-                  <span className="px-3 py-1 rounded-full bg-info-container text-on-info-container font-label text-[12px] font-medium">
-                    {shp.status}
-                  </span>
-                </div>
-                <ul className="flex flex-col gap-2.5">
-                  {shp.milestones.map((m: any) => (
-                    <li key={m.label} className="flex items-start gap-2.5 text-[14px]">
-                      <CheckCircle2
-                        className={`w-4 h-4 mt-0.5 shrink-0 ${
-                          m.completed ? 'text-primary-cta' : 'text-outline'
-                        }`}
-                      />
-                      <div>
-                        <div className={m.completed ? 'text-on-surface font-medium' : 'text-on-surface-variant'}>
-                          {m.label}
-                        </div>
-                        {m.timestamp && (
-                          <div className="font-mono text-[12px] text-on-surface-variant">{formatDateIN(m.timestamp)}</div>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
             ))}
           </div>
-        )}
 
-        {/* Tab: Invoices */}
-        {tab === 'invoices' && (
-          <div className="bg-surface-container-lowest border border-outline-variant rounded-lg overflow-hidden">
-            <table className="w-full text-left border-collapse">
-              <thead className="bg-surface-container-low border-b border-outline-variant">
-                <tr>
-                  <th className="px-4 py-3 font-label text-[13px] font-semibold">Invoice Ref</th>
-                  <th className="px-4 py-3 font-label text-[13px] font-semibold">Order Ref</th>
-                  <th className="px-4 py-3 font-label text-[13px] font-semibold">Billable Qty</th>
-                  <th className="px-4 py-3 font-label text-[13px] font-semibold">GST</th>
-                  <th className="px-4 py-3 font-label text-[13px] font-semibold">Total</th>
-                  <th className="px-4 py-3 font-label text-[13px] font-semibold">Issued</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant text-[14px]">
-                {invoices.map((inv) => (
-                  <tr key={inv.id}>
-                    <td className="px-4 py-3 font-mono font-medium">{inv.invoiceRef}</td>
-                    <td className="px-4 py-3 font-mono">{inv.orderRef}</td>
-                    <td className="px-4 py-3 tabular-nums">{inv.billableKg.toLocaleString('en-IN')} kg</td>
-                    <td className="px-4 py-3 tabular-nums">{formatINR(inv.gstPaise)}</td>
-                    <td className="px-4 py-3 tabular-nums font-semibold">{formatINR(inv.totalPaise)}</td>
-                    <td className="px-4 py-3 tabular-nums">{formatDateIN(inv.issuedAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* Tab: Support */}
-        {tab === 'support' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <form
-              onSubmit={handleCreateTicket}
-              className="lg:col-span-5 bg-surface-container-lowest border border-outline-variant rounded-lg p-6 flex flex-col gap-4"
-            >
-              <h2 className="font-title text-[16px] font-semibold">Raise Service Ticket</h2>
-              <input
-                type="text"
-                required
-                placeholder="Subject"
-                value={ticketSubject}
-                onChange={(e) => setTicketSubject(e.target.value)}
-                className="px-3 py-2 border border-outline-variant rounded-md text-[14px]"
-              />
-              <textarea
-                rows={3}
-                placeholder="Describe delivery, billing, or documentation query..."
-                value={ticketDesc}
-                onChange={(e) => setTicketDesc(e.target.value)}
-                className="px-3 py-2 border border-outline-variant rounded-md text-[14px]"
-              />
-              <button
-                type="submit"
-                className="px-5 py-2.5 bg-primary-cta hover:bg-primary text-white rounded-full font-label text-[14px] font-medium transition-colors"
-              >
-                Submit Support Ticket
-              </button>
-            </form>
-            <div className="lg:col-span-7 flex flex-col gap-3">
-              {tickets.map((t) => (
-                <div key={t.id} className="bg-surface-container-lowest border border-outline-variant rounded-lg p-4">
-                  <div className="flex justify-between items-center">
-                    <span className="font-mono text-[13px] text-primary-cta">{t.id}</span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-info-container text-on-info-container text-[12px] font-medium">
-                      {t.status}
-                    </span>
+          {loading && orders.length === 0 ? (
+            <LoadingSkeleton rows={6} />
+          ) : (
+            <>
+              {tab === 'overview' && (
+                <div className="space-y-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <MetricCard label="Active Orders" value={activeOrdersCount} subtext="Reserved, confirmed or in transit" onClick={() => setTab('orders')} />
+                    <MetricCard label="Pending Payments" value={pendingPaymentOrders.length} subtext="Awaiting gateway confirmation" onClick={() => setTab('orders')} />
+                    <MetricCard label="Paid Purchases" value={formatINR(totalSpendPaise)} subtext={`${invoices.length} GST invoices issued`} />
+                    <MetricCard label="Unread Notifications" value={notifications.filter((n) => n.status === 'UNREAD').length} subtext={`${tickets.length} support tickets`} onClick={() => setTab('security')} />
                   </div>
-                  <div className="font-title text-[15px] font-semibold mt-1">{t.subject}</div>
-                  <p className="text-[14px] text-on-surface-variant mt-1">{t.description}</p>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div className="rounded-md border border-outline-variant bg-white p-5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-[15px] font-semibold">Recent Orders</h3>
+                        <Button size="sm" onClick={() => setTab('order')}>
+                          <ShoppingCart className="w-3.5 h-3.5" /> New Order
+                        </Button>
+                      </div>
+                      <DataTable
+                        rows={orders.slice(0, 5)}
+                        rowKey={(r) => r.id}
+                        pageSize={5}
+                        columns={[
+                          { key: 'ref', header: 'Order Ref', render: (r) => <span className="font-mono font-semibold">{r.order_ref}</span> },
+                          { key: 'qty', header: 'Qty (kg)', align: 'right', render: (r) => Number(r.requested_kg).toLocaleString('en-IN') },
+                          { key: 'amt', header: 'Total', align: 'right', render: (r) => <span className="font-mono">{formatINR(r.total_paise)}</span> },
+                          { key: 'st', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+                        ]}
+                      />
+                    </div>
+
+                    <div className="rounded-md border border-outline-variant bg-white p-5 space-y-3">
+                      <h3 className="text-[15px] font-semibold flex items-center gap-2">
+                        <Bell className="w-4 h-4 text-primary" /> Recent Notifications
+                      </h3>
+                      {notifications.length === 0 ? (
+                        <p className="text-[13px] text-on-surface-variant">No alerts recorded yet.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {notifications.slice(0, 5).map((n) => (
+                            <div key={n.id} className="rounded border border-outline-variant p-3 text-[13px]">
+                              <div className="font-semibold text-on-surface">{n.title}</div>
+                              <div className="text-on-surface-variant text-[12px] mt-0.5">{n.body}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </main>
-    </div>
+              )}
+
+              {tab === 'order' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  <form onSubmit={handleCheckAvailability} className="lg:col-span-6 rounded-md border border-outline-variant bg-white p-6 space-y-4">
+                    <h2 className="text-[17px] font-semibold">1. Configure Supply &amp; Check Availability</h2>
+                    <label className="block space-y-1">
+                      <span className="text-[13px] font-medium">Product</span>
+                      <select
+                        value={productSku}
+                        onChange={(e) => setProductSku(e.target.value)}
+                        className="w-full h-10 px-3 rounded border border-outline-variant text-[14px] bg-white"
+                      >
+                        <option value="CBG-IS16087">Compressed Biogas (CBG-IS16087 — 250 bar)</option>
+                      </select>
+                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="block space-y-1">
+                        <span className="text-[13px] font-medium">Quantity (kg)</span>
+                        <input
+                          type="number"
+                          min={50}
+                          max={10000}
+                          step={50}
+                          value={quantityKg}
+                          onChange={(e) => setQuantityKg(Number(e.target.value))}
+                          className="w-full h-10 px-3 rounded border border-outline-variant font-mono text-[14px]"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[13px] font-medium">Preferred Date (IST)</span>
+                        <input
+                          type="date"
+                          value={deliveryDate}
+                          min={getTodayIndiaISO()}
+                          onChange={(e) => setDeliveryDate(e.target.value)}
+                          className="w-full h-10 px-3 rounded border border-outline-variant font-mono text-[14px]"
+                        />
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="block space-y-1">
+                        <span className="text-[13px] font-medium">Fulfillment Mode</span>
+                        <select
+                          value={deliveryMode}
+                          onChange={(e) => setDeliveryMode(e.target.value as 'DELIVERY' | 'PICKUP')}
+                          className="w-full h-10 px-3 rounded border border-outline-variant text-[14px] bg-white"
+                        >
+                          <option value="DELIVERY">Cascade Delivery</option>
+                          <option value="PICKUP">Ex-Works Plant Pickup</option>
+                        </select>
+                      </label>
+                      {deliveryMode === 'DELIVERY' && (
+                        <label className="block space-y-1">
+                          <span className="text-[13px] font-medium">Saved Address</span>
+                          <select
+                            value={selectedAddressId}
+                            onChange={(e) => setSelectedAddressId(e.target.value)}
+                            className="w-full h-10 px-3 rounded border border-outline-variant text-[14px] bg-white"
+                          >
+                            <option value="">Organization Default</option>
+                            {addresses.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.label} ({a.city})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                    <Button type="submit" className="w-full">
+                      Check Commercial Availability &amp; Price
+                    </Button>
+                  </form>
+
+                  <div className="lg:col-span-6 rounded-md border border-outline-variant bg-white p-6 space-y-4">
+                    <h2 className="text-[17px] font-semibold">2. Transparent Price Breakdown &amp; 15-Min Hold</h2>
+                    {availability?.decision === 'OFFER_AVAILABLE' ? (
+                      <div className="space-y-4">
+                        <div className="rounded bg-surface border border-outline-variant p-4 space-y-2 text-[13px]">
+                          <div className="flex justify-between">
+                            <span>Product Rate ({availability.pricing.rateSource})</span>
+                            <span className="font-mono">{formatINR(availability.pricing.unitRatePaise)} / kg</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Subtotal ({availability.pricing.quantityKg} kg)</span>
+                            <span className="font-mono">{formatINR(availability.pricing.subtotalPaise)}</span>
+                          </div>
+                          {availability.pricing.discountPaise > 0 && (
+                            <div className="flex justify-between text-success">
+                              <span>Volume Discount</span>
+                              <span className="font-mono">-{formatINR(availability.pricing.discountPaise)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between">
+                            <span>Cascade Freight</span>
+                            <span className="font-mono">{formatINR(availability.pricing.freightPaise)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>GST ({(availability.pricing.gstRateBps / 100).toFixed(1)}%)</span>
+                            <span className="font-mono">{formatINR(availability.pricing.taxPaise)}</span>
+                          </div>
+                          <div className="border-t border-outline-variant pt-2 flex justify-between font-bold text-[15px] text-primary">
+                            <span>Final Payable</span>
+                            <span className="font-mono">{formatINR(availability.pricing.totalPaise)}</span>
+                          </div>
+                        </div>
+                        <Button className="w-full" onClick={handleCreateReservation}>
+                          Lock 15-Minute Commercial Reservation
+                        </Button>
+                      </div>
+                    ) : (
+                      <p className="text-[13px] text-on-surface-variant">
+                        Submit delivery parameters on the left to inspect authoritative pricing and availability.
+                      </p>
+                    )}
+
+                    {activeReservation && (
+                      <div className="rounded border border-primary/30 bg-light-sage/50 p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono font-semibold text-primary">{activeReservation.orderRef}</span>
+                          {countdownSec !== null && (
+                            <span className="inline-flex items-center gap-1 font-mono text-[12px] text-warning font-semibold">
+                              <Clock className="w-3.5 h-3.5" />
+                              {Math.floor(countdownSec / 60)}m {String(countdownSec % 60).padStart(2, '0')}s remaining
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button size="sm" onClick={() => handleInitiatePayment(activeReservation.id, 'RAZORPAY')}>
+                            Pay via Razorpay
+                          </Button>
+                          <Button size="sm" variant="secondary" onClick={() => handleInitiatePayment(activeReservation.id, 'CASHFREE')}>
+                            Pay via Cashfree
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {tab === 'orders' && (
+                <div className="space-y-6">
+                  <div className="rounded-md border border-outline-variant bg-white p-5 space-y-4">
+                    <h2 className="text-[16px] font-semibold">Order History &amp; Lifecycle Actions</h2>
+                    <DataTable
+                      rows={orders}
+                      rowKey={(r) => r.id}
+                      searchText={(r) => `${r.order_ref} ${r.status} ${r.product_name}`}
+                      columns={[
+                        { key: 'ref', header: 'Order Ref', render: (r) => <span className="font-mono font-semibold">{r.order_ref}</span> },
+                        { key: 'date', header: 'Delivery Date', render: (r) => formatDateIN(r.delivery_date) },
+                        { key: 'qty', header: 'Quantity', align: 'right', render: (r) => `${r.requested_kg} kg` },
+                        { key: 'tot', header: 'Total Payable', align: 'right', render: (r) => <span className="font-mono">{formatINR(r.total_paise)}</span> },
+                        { key: 'pay', header: 'Payment', render: (r) => <StatusBadge status={r.payment_status} /> },
+                        { key: 'st', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+                        {
+                          key: 'act',
+                          header: 'Actions',
+                          render: (r) => (
+                            <div className="flex gap-1.5">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setProductSku(r.product_sku || 'CBG-IS16087');
+                                  setQuantityKg(Number(r.requested_kg));
+                                  setDeliveryMode(r.delivery_mode || 'DELIVERY');
+                                  setTab('order');
+                                }}
+                              >
+                                Reorder
+                              </Button>
+                              {['RESERVED', 'PAYMENT_PENDING', 'CONFIRMED'].includes(r.status) && (
+                                <Button size="sm" variant="danger" onClick={() => setCancelOrderTarget(r)}>
+                                  Cancel
+                                </Button>
+                              )}
+                            </div>
+                          ),
+                        },
+                      ]}
+                    />
+                  </div>
+
+                  <div className="rounded-md border border-outline-variant bg-white p-5 space-y-4">
+                    <h2 className="text-[16px] font-semibold">GST Tax Invoices</h2>
+                    <DataTable
+                      rows={invoices}
+                      rowKey={(r) => r.id}
+                      columns={[
+                        { key: 'ref', header: 'Invoice Ref', render: (r) => <span className="font-mono font-semibold">{r.invoice_ref}</span> },
+                        { key: 'ord', header: 'Order', render: (r) => r.order_ref },
+                        { key: 'kg', header: 'Billed Qty', align: 'right', render: (r) => `${r.billable_kg} kg` },
+                        { key: 'tot', header: 'Invoice Total', align: 'right', render: (r) => <span className="font-mono">{formatINR(r.total_paise)}</span> },
+                        {
+                          key: 'dl',
+                          header: 'PDF',
+                          render: (r) => (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                downloadProtectedFile(COMMERCIAL_API_URL, `/api/invoices/${r.id}/pdf`, session.token, `${r.invoice_ref}.pdf`)
+                              }
+                            >
+                              <Download className="w-3.5 h-3.5" /> PDF
+                            </Button>
+                          ),
+                        },
+                      ]}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {tab === 'addresses' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      await commercialFetch('/api/addresses', { method: 'POST', body: JSON.stringify(addrForm) });
+                      setAddrForm({ label: '', line1: '', city: '', state: '', pincode: '', gstin: '' });
+                      setBanner({ tone: 'success', message: 'Delivery address saved.' });
+                      await loadWorkspace();
+                    }}
+                    className="lg:col-span-5 rounded-md border border-outline-variant bg-white p-5 space-y-3"
+                  >
+                    <h3 className="text-[15px] font-semibold flex items-center gap-2">
+                      <MapPin className="w-4 h-4 text-primary" /> Add Delivery Location
+                    </h3>
+                    <input required placeholder="Label (e.g. Chakan Plant Gate 2)" value={addrForm.label} onChange={(e) => setAddrForm({ ...addrForm, label: e.target.value })} className="w-full h-9 px-3 rounded border border-outline-variant text-[13px]" />
+                    <input required placeholder="Street / Plot Address" value={addrForm.line1} onChange={(e) => setAddrForm({ ...addrForm, line1: e.target.value })} className="w-full h-9 px-3 rounded border border-outline-variant text-[13px]" />
+                    <div className="grid grid-cols-3 gap-2">
+                      <input required placeholder="City" value={addrForm.city} onChange={(e) => setAddrForm({ ...addrForm, city: e.target.value })} className="h-9 px-2.5 rounded border border-outline-variant text-[13px]" />
+                      <input required placeholder="State" value={addrForm.state} onChange={(e) => setAddrForm({ ...addrForm, state: e.target.value })} className="h-9 px-2.5 rounded border border-outline-variant text-[13px]" />
+                      <input required placeholder="PIN" value={addrForm.pincode} onChange={(e) => setAddrForm({ ...addrForm, pincode: e.target.value })} className="h-9 px-2.5 rounded border border-outline-variant font-mono text-[13px]" />
+                    </div>
+                    <input placeholder="Site GSTIN (optional)" value={addrForm.gstin} onChange={(e) => setAddrForm({ ...addrForm, gstin: e.target.value })} className="w-full h-9 px-3 rounded border border-outline-variant font-mono text-[13px]" />
+                    <Button type="submit" className="w-full">
+                      <Plus className="w-4 h-4" /> Save Delivery Site
+                    </Button>
+                  </form>
+                  <div className="lg:col-span-7 space-y-3">
+                    {addresses.map((a) => (
+                      <div key={a.id} className="rounded-md border border-outline-variant bg-white p-4 flex items-center justify-between">
+                        <div>
+                          <div className="font-semibold text-[14px]">{a.label}</div>
+                          <div className="text-[13px] text-on-surface-variant">
+                            {a.line1}, {a.city}, {a.state} — {a.pincode}
+                          </div>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={async () => {
+                            await commercialFetch(`/api/addresses/${a.id}`, { method: 'DELETE' });
+                            await loadWorkspace();
+                          }}
+                        >
+                          <Trash2 className="w-4 h-4 text-error" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {tab === 'quotations' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      await commercialFetch('/api/quotations', { method: 'POST', body: JSON.stringify(quoteForm) });
+                      setBanner({ tone: 'success', message: 'Formal commercial quotation generated.' });
+                      await loadWorkspace();
+                    }}
+                    className="lg:col-span-4 rounded-md border border-outline-variant bg-white p-5 space-y-3"
+                  >
+                    <h3 className="text-[15px] font-semibold flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-primary" /> Request Commercial Quotation
+                    </h3>
+                    <input type="number" min={100} value={quoteForm.requestedKg} onChange={(e) => setQuoteForm({ ...quoteForm, requestedKg: Number(e.target.value) })} className="w-full h-9 px-3 rounded border border-outline-variant font-mono text-[13px]" />
+                    <select value={quoteForm.frequency} onChange={(e) => setQuoteForm({ ...quoteForm, frequency: e.target.value })} className="w-full h-9 px-3 rounded border border-outline-variant text-[13px] bg-white">
+                      <option value="ONE_TIME">One-Time Spot Supply</option>
+                      <option value="WEEKLY">Weekly Recurring</option>
+                      <option value="MONTHLY">Monthly Contract</option>
+                    </select>
+                    <textarea rows={2} placeholder="Delivery site or cascade notes" value={quoteForm.notes} onChange={(e) => setQuoteForm({ ...quoteForm, notes: e.target.value })} className="w-full p-2.5 rounded border border-outline-variant text-[13px]" />
+                    <Button type="submit" className="w-full">Generate Quotation</Button>
+                  </form>
+                  <div className="lg:col-span-8 rounded-md border border-outline-variant bg-white p-5">
+                    <DataTable
+                      rows={quotations}
+                      rowKey={(r) => r.id}
+                      columns={[
+                        { key: 'ref', header: 'Quote Ref', render: (r) => <span className="font-mono font-semibold">{r.quote_ref}</span> },
+                        { key: 'kg', header: 'Volume', align: 'right', render: (r) => `${r.requested_kg} kg` },
+                        { key: 'rate', header: 'Quoted Rate', align: 'right', render: (r) => <span className="font-mono">{formatINR(r.quoted_rate_paise)}/kg</span> },
+                        { key: 'tot', header: 'Total Est.', align: 'right', render: (r) => <span className="font-mono">{formatINR(r.total_paise)}</span> },
+                        { key: 'st', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+                      ]}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {tab === 'shipments' && (
+                <div className="rounded-md border border-outline-variant bg-white p-5 space-y-4">
+                  <h2 className="text-[16px] font-semibold flex items-center gap-2">
+                    <Truck className="w-4 h-4 text-primary" /> Assigned Deliveries &amp; Proof Acknowledgement
+                  </h2>
+                  <DataTable
+                    rows={shipments}
+                    rowKey={(r) => r.id}
+                    columns={[
+                      { key: 'ref', header: 'Shipment Ref', render: (r) => <span className="font-mono font-semibold">{r.shipment_ref}</span> },
+                      { key: 'ord', header: 'Order', render: (r) => r.order_ref },
+                      { key: 'veh', header: 'Vehicle', render: (r) => r.vehicle_reg || 'Assigning' },
+                      { key: 'st', header: 'Trip Status', render: (r) => <StatusBadge status={r.status} /> },
+                      {
+                        key: 'ack',
+                        header: 'Acknowledge',
+                        render: (r) =>
+                          r.status !== 'DELIVERED' ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={async () => {
+                                await commercialFetch(`/api/shipments/${r.id}/acknowledge`, { method: 'POST' });
+                                setBanner({ tone: 'success', message: `Delivery acknowledged for ${r.shipment_ref}.` });
+                                await loadWorkspace();
+                              }}
+                            >
+                              Confirm Receipt
+                            </Button>
+                          ) : (
+                            <span className="text-[12px] text-success font-medium">Completed</span>
+                          ),
+                      },
+                    ]}
+                  />
+                </div>
+              )}
+
+              {tab === 'support' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      await commercialFetch('/api/support', { method: 'POST', body: JSON.stringify(ticketForm) });
+                      setTicketForm({ subject: '', description: '', orderRef: '' });
+                      setBanner({ tone: 'success', message: 'Support ticket created.' });
+                      await loadWorkspace();
+                    }}
+                    className="lg:col-span-5 rounded-md border border-outline-variant bg-white p-5 space-y-3"
+                  >
+                    <h3 className="text-[15px] font-semibold flex items-center gap-2">
+                      <MessageSquare className="w-4 h-4 text-primary" /> Raise Commercial Ticket
+                    </h3>
+                    <input required placeholder="Subject" value={ticketForm.subject} onChange={(e) => setTicketForm({ ...ticketForm, subject: e.target.value })} className="w-full h-9 px-3 rounded border border-outline-variant text-[13px]" />
+                    <input placeholder="Order Ref (optional)" value={ticketForm.orderRef} onChange={(e) => setTicketForm({ ...ticketForm, orderRef: e.target.value })} className="w-full h-9 px-3 rounded border border-outline-variant font-mono text-[13px]" />
+                    <textarea required rows={3} placeholder="Describe delivery, billing, or documentation question..." value={ticketForm.description} onChange={(e) => setTicketForm({ ...ticketForm, description: e.target.value })} className="w-full p-2.5 rounded border border-outline-variant text-[13px]" />
+                    <Button type="submit" className="w-full">Submit Ticket</Button>
+                  </form>
+                  <div className="lg:col-span-7 rounded-md border border-outline-variant bg-white p-5">
+                    <DataTable
+                      rows={tickets}
+                      rowKey={(r) => r.id}
+                      columns={[
+                        { key: 'sub', header: 'Subject', render: (r) => <span className="font-medium">{r.subject}</span> },
+                        { key: 'ord', header: 'Order Ref', render: (r) => r.order_ref || '—' },
+                        { key: 'st', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+                        { key: 'dt', header: 'Opened', render: (r) => formatDateIN(r.created_at) },
+                      ]}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {tab === 'security' && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <div className="rounded-md border border-outline-variant bg-white p-5 space-y-4">
+                    <h3 className="text-[15px] font-semibold">Recent Account Login Activity</h3>
+                    <DataTable
+                      rows={loginHistory}
+                      rowKey={(r) => r.id}
+                      pageSize={6}
+                      columns={[
+                        { key: 'dt', header: 'Timestamp', render: (r) => formatDateIN(r.created_at) },
+                        { key: 'ip', header: 'IP', render: (r) => <span className="font-mono text-[12px]">{r.ip_address || 'local'}</span> },
+                        { key: 'out', header: 'Outcome', render: (r) => <StatusBadge status={r.outcome} /> },
+                      ]}
+                    />
+                    <Button variant="danger" onClick={handleLogoutAll}>
+                      Revoke All Active Sessions (Logout All Devices)
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+
+      <ConfirmDialog
+        open={Boolean(cancelOrderTarget)}
+        title={`Cancel Order ${cancelOrderTarget?.order_ref || ''}?`}
+        message="Cancelling restores your reserved or committed CBG quantity back to the commercial allocation pool. Paid orders enter REFUND_PENDING until confirmed by the payment gateway."
+        confirmLabel="Confirm Cancellation"
+        danger
+        onConfirm={handleCancelOrderConfirm}
+        onCancel={() => setCancelOrderTarget(null)}
+      />
+    </PublicLayout>
   );
 }
